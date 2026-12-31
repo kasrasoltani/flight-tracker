@@ -3,7 +3,7 @@ from datetime import date, timedelta
 import pytest
 
 from fakes import FakePriceClient
-from finder import config, prices, watch
+from finder import config, prices
 
 
 class Resp:
@@ -27,7 +27,6 @@ class Session:
 @pytest.fixture(autouse=True)
 def tmp_dirs(tmp_path, monkeypatch):
     monkeypatch.setattr(config, "CACHE_DIR", tmp_path)
-    monkeypatch.setattr(watch, "WATCH_FILE", tmp_path / "watch.json")
 
 
 def test_offers_are_normalised_and_cached():
@@ -51,26 +50,3 @@ def test_clear_errors():
         bad.offers("A", "B", "2027-03")
 
 
-def test_watch_alerts_on_drop(monkeypatch):
-    sent = []
-    monkeypatch.setattr(watch, "notify", lambda t: sent.append(t) or True)
-    day = (date.today() + timedelta(days=30)).isoformat()
-    item = watch.add("TBZ", "IST", day, target=None)
-
-    class Dropping(FakePriceClient):
-        price = 200
-
-        def offers(self, *a, **k):
-            out = super().offers(*a, **k)
-            for o in out:
-                o["price"] = self.price
-            return out
-
-    c = Dropping()
-    assert watch.check_all(c) == []                    # first check just records the price
-    c.price = 150
-    alerts = watch.check_all(c)
-    assert len(alerts) == 1 and "150" in alerts[0] and sent
-    saved = watch.load()[0]
-    assert saved["id"] == item["id"] and saved["best"] == 150 and len(saved["history"]) == 2
-    assert watch.remove(item["id"]) and watch.load() == []

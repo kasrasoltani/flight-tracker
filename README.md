@@ -18,7 +18,11 @@ It started as a scraper for one route I fly a lot (Tabriz → Istanbul). Now it 
   - *Two tickets via a hub*: separately booked legs that fit together (2.5–24 h to change). Often cheaper,
     especially with low-cost and regional airlines, and clearly marked as riskier.
 - **Shows when to fly:** a month calendar coloured by price, the cheapest weekday, and a chart of the cheapest months
-- **Watches prices:** save a route and get a Telegram message when it drops 5% or goes under your target
+- **Telegram price alerts for anyone:** tap *Alert me on Telegram*, then *Start* in the bot. No sign-up, email or
+  password. The bot messages you when the route drops 5% or more, or goes under your target. `/list` and `/stop` manage alerts.
+- **Only real routes:** a route or connection city is shown only if real tickets were seen on it in the last few
+  days. Route databases lag behind reality (e.g. Baku ⇄ Tabriz is "on record" but suspended since Sept 2026).
+- **Iran-aware:** searches touching Iran explain the 2026 situation (no foreign airlines, many routes suspended)
 - **Map** of the direct route and hub paths
 - **Links out** to Aviasales and Google Flights to confirm the price and book
 
@@ -33,8 +37,12 @@ flowchart LR
     P --> S[Search]
     TP --> S
     S -->|direct, one-ticket, two-ticket combos,<br/>calendar, months, insights| UI
-    W[Watchlist thread<br/>every 3 h] --> TP
-    W -->|price drop| TG[Telegram]
+    UI -->|Alert me| API
+    API -->|t.me/bot?start=code| BOT[Telegram bot<br/>long polling]
+    BOT --> DB[(SQLite<br/>users, alerts)]
+    W[Alert checker<br/>every 3 h, one lookup per route] --> TP
+    W --> DB
+    W -->|price drop| BOT
 ```
 
 **Path finding.** Airports are grouped into cities (Istanbul = IST + SAW). For a trip A → B, every city H with routes
@@ -80,8 +88,9 @@ Python through Windows Firewall when asked.
 
 ### Telegram alerts (optional)
 
-Set `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID` in `.env`, then tap **Watch price** on any search. The watchlist is
-re-checked every 3 hours.
+Create a bot with @BotFather, put its token in `TELEGRAM_BOT_TOKEN`, restart. Visitors tap **Alert me on Telegram**,
+which opens `t.me/<your_bot>?start=<code>`. Tapping Start links that alert to their Telegram account. Alerts that
+watch the same route share one price lookup, each person can have up to 5, and links expire after a day if unused.
 
 ## Tests
 
@@ -91,7 +100,8 @@ pytest -q
 ```
 
 The tests use a small fixed route network and a fake price source, so they run offline. They cover path ranking, the
-connection-time rules for two-ticket combos, the price client (normalising, caching, errors) and watchlist alerts.
+connection-time rules for two-ticket combos, hiding routes with no recent tickets, the price client (normalising,
+caching, errors), the alert store and limits, alert decisions, and the Telegram bot flow.
 
 ## Project structure
 
@@ -102,7 +112,9 @@ finder/
   paths.py           direct + one-stop hub path finding
   prices.py          Travelpayouts Data API client with SQLite cache
   search.py          one search: prices, two-ticket combos, calendar, insights
-  watch.py           watchlist + Telegram alerts
+  store.py           SQLite: Telegram users and their alerts
+  alerts.py          checks alerts (one lookup per route) and decides who to message
+  telegram_bot.py    /start <code>, /list, /stop via long polling
 templates/, static/  the web page (vanilla JS + Leaflet)
 tests/               pytest suite and the fake price source
 legacy/              the original Tabriz/Tehran → Turkey scraper (pateh.com), kept for reference

@@ -48,3 +48,33 @@ def test_bad_input(ds):
         S.run_search(ds, FakePriceClient(), "XXX", "ADB")
     with pytest.raises(S.SearchError):
         S.run_search(ds, FakePriceClient(), "TBZ", "ADB", day="2020-01-01")
+
+
+def test_routes_without_recent_tickets_are_hidden(ds):
+    """Baku-Tabriz is 'on record' but suspended: no tickets -> GYD must not be offered as a hub."""
+    class NoBaku(FakePriceClient):
+        def offers(self, o, d, *a, **k):
+            return [] if "GYD" in (o, d) else super().offers(o, d, *a, **k)
+
+        def by_day(self, o, d, *a, **k):
+            return {} if "GYD" in (o, d) else super().by_day(o, d, *a, **k)
+
+    month = (date.today().replace(day=1) + timedelta(days=40)).strftime("%Y-%m")
+    from finder.paths import find_paths
+    assert "GYD" in [h.code for h in find_paths(ds, "TBZ", "IST")["hubs"]]     # on record...
+    r = S.run_search(ds, NoBaku(), "TBZ", "IST", month=month)
+    assert "GYD" not in [h["code"] for h in r["paths"]["hubs"]]
+    assert "GYD" in r["paths"]["unconfirmed_hubs"]
+    assert all(c["hub"]["code"] != "GYD" for c in r["self_transfer"])
+    assert r["notes"] and "Iran" in r["notes"][0]
+
+
+def test_no_tickets_at_all_says_so(ds):
+    class Empty(FakePriceClient):
+        def offers(self, *a, **k): return []
+        def by_day(self, *a, **k): return {}
+        def by_month(self, *a, **k): return {}
+
+    r = S.run_search(ds, Empty(), "TBZ", "ADB")
+    assert r["paths"]["direct"] is False and r["paths"]["hubs"] == []
+    assert "No tickets" in r["errors"][0]

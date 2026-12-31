@@ -28,6 +28,8 @@ async function loadStatus() {
     if (s.demo) parts.push('<span class="off">demo mode: prices are made up</span>');
     else parts.push(s.prices ? "prices on" : '<span class="off">prices off: add your Travelpayouts token</span>');
     parts.push(s.alerts ? "Telegram alerts on" : "Telegram alerts off");
+    state.bot = s.bot;
+    if (s.bot) $("#bot-line").innerHTML = `Manage your alerts in <a href="https://t.me/${esc(s.bot)}" target="_blank" rel="noopener">@${esc(s.bot)}</a> with /list and /stop.`;
     $("#status").innerHTML = parts.join(", ");
   } catch { $("#status").textContent = "Can't reach the app. Is it running?"; }
 }
@@ -190,8 +192,8 @@ function hubsTable(r) {
     <table class="hubs"><thead><tr><th>Change in</th><th>Extra distance</th><th>Airlines in</th><th>Airlines out</th></tr></thead><tbody>
     ${r.paths.hubs.map((h) => `<tr><td>${esc(h.code)}</td><td>${esc(h.name)}, ${esc(h.country)} · +${Math.round((h.detour - 1) * 100)}%</td>
       <td>${h.airlines_in}</td><td>${h.airlines_out}</td></tr>`).join("")}</tbody></table>
-    <p class="fine">${r.paths.direct ? `Direct flights exist (${r.paths.direct_airlines.length} airline${r.paths.direct_airlines.length > 1 ? "s" : ""}). ` : "No direct route on record. "}
-    Found ${r.paths.hub_count} possible connection cities; showing the best-connected ones that are roughly on the way.</p>`;
+    <p class="fine">Showing connection cities where real tickets were seen on both legs in the last few days.
+    ${(r.paths.unconfirmed_hubs || []).length ? `Also on record but with no recent tickets (may not be flying now): ${r.paths.unconfirmed_hubs.map(esc).join(", ")}.` : ""}</p>`;
 }
 
 function render(r) {
@@ -208,14 +210,18 @@ function render(r) {
     ? list[2].map((o) => (state.tab === "two" ? comboRow(o, cur) : flightRow(o, cur))).join("")
     : `<li class="muted" style="padding:14px 0">No ${list[1].toLowerCase()} prices found for ${r.day ? dayLabel(r.day) : "this month"}. Try another day or tab.</li>`;
 
+  const directText = r.paths.direct ? "direct tickets seen recently"
+    : r.paths.direct_on_record ? "direct route on record, but no direct tickets seen recently"
+    : "no direct flights, needs a connection";
   $("#results").innerHTML = `
     ${r.errors.map((e) => `<p class="notice">${esc(e)}</p>`).join("")}
+    ${(r.notes || []).map((n) => `<p class="notice info">${esc(n)}</p>`).join("")}
     <div class="route-head">
       <div class="codes"><span>${esc(r.from.code)}</span><span class="line ${r.paths.direct ? "" : "dashed"}"></span><span>${esc(r.to.code)}</span></div>
       <div class="names"><span>${esc(r.from.name)}, ${esc(r.from.country)}</span><span>${esc(r.to.name)}, ${esc(r.to.country)}</span></div>
-      <div class="facts">${r.paths.distance_km.toLocaleString()} km · ${r.paths.direct ? "direct flights exist" : "no direct flights, needs a connection"} · ${r.day ? dayLabel(r.day) : "whole month"}</div>
-      <div class="actions">
-        <button class="btn solid" id="watch-btn">Watch price</button>
+      <div class="facts">${r.paths.distance_km.toLocaleString()} km · ${directText} · ${r.day ? dayLabel(r.day) : "whole month"}</div>
+      <div class="actions" id="actions">
+        <button class="btn solid" id="alert-btn">🔔 Alert me on Telegram</button>
         <a class="btn" href="${esc(r.links.google_flights)}" target="_blank" rel="noopener">Compare on Google Flights</a>
       </div>
     </div>
@@ -250,22 +256,19 @@ async function doSearch(overrideDay) {
   } finally { btn.disabled = false; btn.textContent = "Find flights"; }
 }
 
-/* ---------------- watchlist ---------------- */
-async function loadWatch() {
-  const items = await (await fetch("/api/watch")).json();
-  const ul = $("#watch-list");
-  if (!items.length) { ul.innerHTML = '<li class="muted">Nothing yet. Search a route and tap “Watch price”.</li>'; return; }
-  ul.innerHTML = items.map((w) => `<li><span><b>${esc(w.label)}</b> · ${esc(w.when)}<br>
-    <span class="muted">${w.last != null ? `now ${Math.round(w.last).toLocaleString()}, best ${Math.round(w.best).toLocaleString()}` : "first check within 3 hours"}${w.target ? `, alert under ${w.target}` : ""}</span></span>
-    <button data-del="${esc(w.id)}" aria-label="Stop watching ${esc(w.label)}">Remove</button></li>`).join("");
-}
-async function addWatch() {
+/* ---------------- telegram alerts ---------------- */
+async function createAlert() {
   const r = state.last; if (!r) return;
-  const target = prompt(`Alert me when ${r.from.code} → ${r.to.code} drops below (in ${r.currency}). Leave empty to get every 5% drop:`, "");
+  const target = prompt(`Optional: alert me when ${r.from.code} → ${r.to.code} goes under this price (${r.currency}).\nLeave empty to be told about every drop of 5% or more.`, "");
   if (target === null) return;
-  await fetch("/api/watch", { method: "POST", headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ origin: r.from.code, dest: r.to.code, when: r.day || r.month, label: `${r.from.name} → ${r.to.name}`, target: target || null }) });
-  loadWatch();
+  const box = $("#actions");
+  const res = await fetch("/api/alerts", { method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ origin: r.from.code, dest: r.to.code, when: r.day || r.month, currency: r.currency,
+      label: `${r.from.name} → ${r.to.name}`, target: target || null }) });
+  const data = await res.json();
+  if (!res.ok) { box.insertAdjacentHTML("beforeend", `<p class="notice error">${esc(data.error)}</p>`); return; }
+  box.innerHTML = `<a class="btn solid" href="${esc(data.link)}" target="_blank" rel="noopener">Open Telegram and tap Start</a>
+    <span class="muted">The alert turns on when you tap Start in @${esc(data.bot)}.</span>`;
 }
 
 /* ---------------- wiring ---------------- */
@@ -277,8 +280,7 @@ document.addEventListener("click", (e) => {
   const t = e.target;
   if (t.closest("[data-tab]")) { state.tab = t.closest("[data-tab]").dataset.tab; render(state.last); }
   if (t.closest("[data-day]")) doSearch(t.closest("[data-day]").dataset.day);
-  if (t.id === "watch-btn") addWatch();
-  if (t.dataset.del) fetch(`/api/watch/${t.dataset.del}`, { method: "DELETE" }).then(loadWatch);
+  if (t.id === "alert-btn") createAlert();
 });
 $("#search").addEventListener("submit", (e) => { e.preventDefault(); doSearch(); });
 document.querySelectorAll("input[name=mode]").forEach((r) => r.addEventListener("change", syncMode));
@@ -294,4 +296,4 @@ const startMonth = new Date(now.getFullYear(), now.getMonth() + (now.getDate() >
 $("#month").value = startMonth.toISOString().slice(0, 7);
 $("#month").min = now.toISOString().slice(0, 7);
 $("#day").min = now.toISOString().slice(0, 10);
-loadStatus(); loadWatch();
+loadStatus();

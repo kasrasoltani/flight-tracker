@@ -123,6 +123,9 @@ a { color: var(--water-deep); }
 
 .notice { padding: 10px 14px; border-radius: var(--radius-s); background: #fff6e0; color: var(--warn); margin: 0 0 14px; font-size: 15px; }
 .error { background: #fde8ef; color: var(--airway); }
+.notice.info { background: #e6eef6; color: var(--ink); }
+.watch p { margin: 0 0 8px; font-size: 15px; }
+.actions .muted { align-self: center; font-size: 14px; }
 
 h3 { font: 600 22px var(--display); margin: 26px 0 10px; }
 .insights { display: flex; flex-wrap: wrap; gap: 8px 22px; margin: 0 0 6px; padding: 0; list-style: none; font-size: 15px; }

@@ -20,6 +20,11 @@ class SearchError(Exception):
     pass
 
 
+IRAN_NOTE = ("Iran note: since the 2026 conflict and sanctions, foreign airlines don't fly to Iran and many "
+             "countries have suspended Iranian airlines. Only routes with tickets seen in the last few days are "
+             "shown, but schedules change fast. Always confirm with the airline or agency.")
+
+
 def _dt(s: str | None) -> datetime | None:
     try:
         return datetime.fromisoformat(s) if s else None
@@ -117,8 +122,13 @@ def run_search(ds: Dataset, client: PriceClient, origin: str, dest: str,
         "insights": {}, "errors": [], "data_source": ds.source,
         "links": {"google_flights": google_flights_url(a.name, b.name, day or month)},
     }
+    if "Iran" in (a.country, b.country):
+        result["notes"] = [IRAN_NOTE]
+    else:
+        result["notes"] = []
     if not client.ready:
-        result["errors"].append("Prices are off: add your free Travelpayouts token to .env to see prices.")
+        result["errors"].append("Prices are off: add your free Travelpayouts token to .env to see prices. "
+                                "Routes below come from airline route data and aren't confirmed.")
         return result
 
     when = day or month
@@ -155,21 +165,26 @@ def run_search(ds: Dataset, client: PriceClient, origin: str, dest: str,
         result["calendar"] = take(f_cal, {})
         result["months"] = take(f_mon, {})
 
-        combos = []
+        combos, confirmed, unconfirmed = [], [], []
         for h in hubs:
             jobs = hub_jobs[h.code]
+            hd = h.as_dict()
             if day:
                 legs1 = take(jobs[0], [])
                 legs2 = take(jobs[1], []) + take(jobs[2], [])
+                seen = bool(legs1) and bool(legs2)
                 for c in combine(legs1, legs2, limit=2):
-                    combos.append({**c, "hub": h.as_dict()})
+                    combos.append({**c, "hub": hd})
             else:
                 l1, l2 = take(jobs[0], {}), take(jobs[1], {})
+                seen = bool(l1) and bool(l2)
                 for dstr, leg1 in l1.items():
                     nxt = (date.fromisoformat(dstr) + timedelta(days=1)).isoformat()
                     cands = [x for x in (l2.get(dstr), l2.get(nxt)) if x]
                     for c in combine([leg1], cands, limit=1):
-                        combos.append({**c, "hub": h.as_dict()})
+                        combos.append({**c, "hub": hd})
+            hd["confirmed"] = seen
+            (confirmed if seen else unconfirmed).append(hd)
 
     # Compare each combo with the cheapest single ticket on the same day
     ref_by_day = {d: o["price"] for d, o in result["calendar"].items() if o.get("price") is not None}
@@ -183,6 +198,19 @@ def run_search(ds: Dataset, client: PriceClient, origin: str, dest: str,
         c["single_ticket_price"] = ref
         c["saves"] = (ref - c["total"]) if ref is not None else None
     combos.sort(key=lambda c: c["total"])
+
+    # Only trust routes that real tickets were seen on in the last few days.
+    # (Route databases lag behind reality: e.g. Baku-Tabriz is "on record" but suspended in 2026.)
+    direct_seen = bool(result["direct"]) or any(
+        (o.get("transfers") or 0) == 0 for o in [*result["calendar"].values(), *result["months"].values()])
+    result["paths"]["direct_on_record"] = paths["direct"]
+    result["paths"]["direct"] = direct_seen
+    result["paths"]["hubs"] = confirmed
+    result["paths"]["unconfirmed_hubs"] = [h["code"] for h in unconfirmed]
+    anything = direct_seen or confirmed or result["one_ticket"] or result["calendar"] or result["months"]
+    if not anything and not result["errors"]:
+        result["errors"].append("No tickets were seen on this route in the last few days. "
+                                "It may not be operating right now, or few people search it.")
     names = ds.airline_names
     for o in [*result["direct"], *result["one_ticket"], *result["calendar"].values(),
               *result["months"].values(), *[leg for c in combos for leg in c["legs"]]]:
