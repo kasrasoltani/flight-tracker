@@ -75,9 +75,18 @@ function autocomplete(input, list, key) {
 const hasMap = typeof window.L !== "undefined";
 const map = hasMap ? L.map("map", { worldCopyJump: true, zoomControl: true }).setView([38, 35], 4) : null;
 if (hasMap) {
-  L.tileLayer("https://{s}.basemaps.cartocdn.com/light_nolabels/{z}/{x}/{y}{r}.png", {
-    attribution: '&copy; OpenStreetMap contributors &copy; CARTO', maxZoom: 10,
+  // Free light-grey basemap (no API key). Fallback to OpenStreetMap if it ever fails to load.
+  const esri = L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}", {
+    attribution: "Tiles &copy; Esri", maxZoom: 10,
   }).addTo(map);
+  let swapped = false;
+  esri.on("tileerror", () => {
+    if (swapped) return; swapped = true;
+    map.removeLayer(esri);
+    L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+      attribution: "&copy; OpenStreetMap contributors", maxZoom: 10,
+    }).addTo(map);
+  });
 } else {
   document.getElementById("map").innerHTML = '<p class="muted" style="padding:16px">Map unavailable offline.</p>';
 }
