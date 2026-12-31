@@ -1,122 +1,121 @@
-# Flight price tracker -- step by step
+# Flight Finder
 
-What it does: checks prices every hour, saves them to `data/prices.csv`,
-and sends you a Telegram message with the cheapest option, trends, and
-which route/day looks best. Once set up, it runs in the cloud -- your
-computer can be off.
+[![tests](https://github.com/kasrasoltani/flight-tracker/actions/workflows/tests.yml/badge.svg)](https://github.com/kasrasoltani/flight-tracker/actions/workflows/tests.yml)
 
-Routes tracked: TBZ->IST, OMH->IST, IKA->IST, IKA->ADB.
+**Type where you're flying from and to, anywhere in the world. Flight Finder works out every sensible way to get
+there, prices each one, and shows when it's cheapest to fly.**
 
-Do the steps in order. Each grey box is something to paste into Terminal.
+It started as a scraper for one route I fly a lot (Tabriz → Istanbul). Now it works for any pair of cities and runs
+24/7 on my home PC as a small web app I can open from my laptop or phone.
 
----
+## What it does
 
-## Part A -- show the bot how to read the price (10 min, do this first)
+- **Finds the paths.** Direct flights where they exist, plus one-stop routes through hub cities that are actually on
+  the way, using the global airline route network (≈ 6,000 airports)
+- **Prices every option:**
+  - *Direct* flights
+  - *One ticket with stops*, as sold by airlines and agencies
+  - *Two tickets via a hub*: separately booked legs that fit together (2.5–24 h to change). Often cheaper,
+    especially with low-cost and regional airlines, and clearly marked as riskier.
+- **Shows when to fly:** a month calendar coloured by price, the cheapest weekday, and a chart of the cheapest months
+- **Watches prices:** save a route and get a Telegram message when it drops 5% or goes under your target
+- **Map** of the direct route and hub paths
+- **Links out** to Aviasales and Google Flights to confirm the price and book
 
-I can't load pateh.com or alibaba.ir myself, so the script doesn't yet
-know how to click "search" and read the price on those sites. You show
-it once, using a recorder, and it writes the code for you.
+## How it works
 
-1. Open Terminal. Go into this folder and set it up:
-
+```mermaid
+flowchart LR
+    UI[Web page<br/>From / To / month or day] --> API[Flask app]
+    API --> D[Route network<br/>airports, cities, airline routes]
+    D --> P[Path finder<br/>direct + 1-stop hubs<br/>ranked by connectivity and detour]
+    API --> TP[Price client<br/>Travelpayouts Data API<br/>+ 3 h cache]
+    P --> S[Search]
+    TP --> S
+    S -->|direct, one-ticket, two-ticket combos,<br/>calendar, months, insights| UI
+    W[Watchlist thread<br/>every 3 h] --> TP
+    W -->|price drop| TG[Telegram]
 ```
-cd ~/Downloads/tabriz-tracker
-python3 -m venv venv
-source venv/bin/activate
+
+**Path finding.** Airports are grouped into cities (Istanbul = IST + SAW). For a trip A → B, every city H with routes
+A → H and H → B is a candidate hub. Hubs are kept only if the detour is small (A→H→B ≤ 1.6 × A→B, more slack for short
+trips) and ranked by how many airlines fly each leg. More airlines means more competition and more backup flights.
+
+**Two-ticket combos.** For each top hub, the app fetches leg prices, computes each leg's landing time from departure
+plus duration, and keeps pairs where the second flight leaves 2.5–24 hours after the first lands. Each combo is
+compared with the cheapest single ticket on the same day, so you see exactly how much it saves.
+
+**Prices** come from the free Travelpayouts (Aviasales) Data API, which serves prices found by real users' searches in
+the last few days. That's ideal for comparing routes and dates. Always confirm the final price on the booking site.
+
+## Run it
+
+```bash
+git clone https://github.com/kasrasoltani/flight-tracker.git
+cd flight-tracker
+python -m venv .venv
+source .venv/bin/activate            # Windows: .venv\Scripts\activate
 pip install -r requirements.txt
-playwright install chromium
+cp .env.example .env                 # Windows: copy .env.example .env
+# put your free token from app.travelpayouts.com/profile/api-token into .env
+python app.py
 ```
 
-2. Run:
+Open **http://localhost:8800**. On the first start it downloads the airport and route data (a few MB, cached for
+two weeks).
 
-```
-playwright codegen https://www.pateh.com/flight/int-tbz-ist/
-```
+No token yet? Run `python app.py --demo` to try the interface with made-up prices.
 
-3. Two windows pop up. In the **browser window**: pick any date a few
-   weeks out, click search, wait until you actually see flights and
-   prices on screen.
-4. In the other window ("Playwright Inspector"), select all the code
-   and copy it.
-5. Paste that code back to me in our chat -- I'll do the wiring.
-6. Close both windows, then repeat steps 2-5 for:
+### Keep it running (Windows)
 
-```
-playwright codegen https://www.alibaba.ir/international/TBZ-IST
+`run_app.bat` starts the app and restarts it if it stops. To start it automatically when you log in:
+
+```powershell
+schtasks /Create /TN "Flight Finder" /TR "C:\flight-tracker\run_app.bat" /SC ONLOGON /F
+schtasks /Run /TN "Flight Finder"
 ```
 
-You only need to do this once per site, ever.
+To open it from your phone on the same Wi-Fi, use `http://<your-PC's-IP>:8800`. Find the IP with `ipconfig`, and allow
+Python through Windows Firewall when asked.
 
----
+### Telegram alerts (optional)
 
-## Part B -- Telegram alerts (5 min)
+Set `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID` in `.env`, then tap **Watch price** on any search. The watchlist is
+re-checked every 3 hours.
 
-1. In Telegram, search for **BotFather**, open the chat, send `/newbot`,
-   follow the prompts (pick any name). It replies with a token that
-   looks like `123456789:ABC-defGhIJKlmNoPQRstuVwxyZ`. Save it somewhere.
-2. Send any message (e.g. "hi") to the bot you just created.
-3. In a browser, open this (swap in your real token):
+## Tests
 
-```
-https://api.telegram.org/bot123456789:ABC-defGhIJKlmNoPQRstuVwxyZ/getUpdates
-```
-
-   Look for `"chat":{"id":` -- the number right after it is your chat ID.
-   Save it too.
-
----
-
-## Part C -- put it on GitHub so it runs by itself (10 min)
-
-1. Go to github.com -> log in -> "New repository" -> name it anything
-   (e.g. `flight-tracker`) -> Create.
-2. Back in Terminal, in the same project folder:
-
-```
-git init
-git add .
-git commit -m "first version"
-git branch -M main
-git remote add origin PASTE_THE_URL_GITHUB_JUST_GAVE_YOU
-git push -u origin main
+```bash
+pip install -r requirements-dev.txt
+pytest -q
 ```
 
-3. On the repo's GitHub page: **Settings -> Secrets and variables ->
-   Actions -> New repository secret.** Add two, one at a time:
-   - Name: `TELEGRAM_BOT_TOKEN`  Value: (the token from Part B)
-   - Name: `TELEGRAM_CHAT_ID`  Value: (the chat ID from Part B)
-4. Still in Settings: **Actions -> General -> Workflow permissions ->**
-   select **"Read and write permissions"** -> Save.
-5. Click the **Actions** tab at the top -> click "Check Tabriz Flight
-   Prices" on the left -> click **"Run workflow"** -> confirm. This
-   runs it right now, instead of waiting for the next hour.
+The tests use a small fixed route network and a fake price source, so they run offline. They cover path ranking, the
+connection-time rules for two-ticket combos, the price client (normalising, caching, errors) and watchlist alerts.
 
----
-
-## Part D -- did it work?
-
-- In the Actions tab, click the run that just happened. Green check =
-  it worked. Red X = click in, copy the error, send it to me.
-- You should get a Telegram message within a couple of minutes.
-- After this, it just runs every hour on its own. Nothing else to do.
-
----
-
-## If it stops working
-
-Both sites tell automated bots to stay away (their `robots.txt` says so),
-and GitHub's servers use IP addresses that are easy for anti-bot systems
-to recognize. If runs start failing, or you get a "logged 0 prices"
-Telegram message a few times in a row, it likely got blocked. Fix: run
-the exact same `scraper.py` from your own Mac instead, on a `cron`
-schedule, instead of GitHub Actions -- nothing in the script changes,
-just where it runs from.
-
-## Later -- once you have a few days of data
+## Project structure
 
 ```
-python analyze.py
+app.py               Flask app + JSON API
+finder/
+  data.py            airports, cities, airline routes (Travelpayouts files, OpenFlights fallback)
+  paths.py           direct + one-stop hub path finding
+  prices.py          Travelpayouts Data API client with SQLite cache
+  search.py          one search: prices, two-ticket combos, calendar, insights
+  watch.py           watchlist + Telegram alerts
+templates/, static/  the web page (vanilla JS + Leaflet)
+tests/               pytest suite and the fake price source
+legacy/              the original Tabriz/Tehran → Turkey scraper (pateh.com), kept for reference
 ```
 
-Prints the lowest/highest price per route+date and saves a chart per
-route+date, so you can see things like "price drops sharply ~36h out."
+## Limits
+
+- Prices are cached from recent searches, so very new or rarely searched routes can have gaps.
+- Iranian domestic and some regional carriers are poorly covered by international price data. The original
+  pateh.com scraper is in `legacy/`. pateh.com stopped returning results to it on 15 Nov 2026, and it needs new
+  selectors before it can be plugged back in.
+- Two-ticket combos aren't protected: if the first flight is late, the second airline won't rebook you.
+
+## License
+
+MIT

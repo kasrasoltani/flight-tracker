@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Flight Finder</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600&family=Barlow+Semi+Condensed:wght@500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="{{ url_for('static', filename='vendor/leaflet/leaflet.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+  <header class="bar">
+    <div class="brand">Flight Finder</div>
+    <div class="status" id="status">Loading airports…</div>
+  </header>
+
+  <form class="search" id="search" autocomplete="off">
+    <div class="field place">
+      <label for="from">From</label>
+      <input id="from" placeholder="City or airport" required>
+      <ul class="suggest" id="from-suggest" role="listbox"></ul>
+    </div>
+    <button type="button" class="swap" id="swap" aria-label="Swap From and To">⇄</button>
+    <div class="field place">
+      <label for="to">To</label>
+      <input id="to" placeholder="City or airport" required>
+      <ul class="suggest" id="to-suggest" role="listbox"></ul>
+    </div>
+    <fieldset class="field when">
+      <legend>When</legend>
+      <div class="seg">
+        <input type="radio" name="mode" id="m-month" value="month" checked><label for="m-month">Whole month</label>
+        <input type="radio" name="mode" id="m-day" value="day"><label for="m-day">Exact day</label>
+      </div>
+      <input type="month" id="month">
+      <input type="date" id="day" hidden>
+    </fieldset>
+    <div class="field cur">
+      <label for="currency">Currency</label>
+      <select id="currency">
+        {% for c in ["USD","EUR","TRY","GBP","IRR"] %}<option {% if c == default_currency %}selected{% endif %}>{{ c }}</option>{% endfor %}
+      </select>
+    </div>
+    <button class="go" type="submit">Find flights</button>
+  </form>
+
+  <main class="layout">
+    <section class="results" id="results">
+      <div class="empty">
+        <h1>Where to?</h1>
+        <p>Pick where you're leaving from and where you want to go. You'll see every sensible way to get
+          there: direct flights, one-ticket connections, and cheaper two-ticket routes through hub cities,
+          plus the cheapest days and months to fly.</p>
+      </div>
+    </section>
+    <aside class="chart">
+      <div id="map" aria-label="Route map"></div>
+      <section class="watch" id="watch">
+        <h2>Watching</h2>
+        <ul id="watch-list"><li class="muted">Nothing yet. Search a route and tap “Watch price”.</li></ul>
+      </section>
+    </aside>
+  </main>
+
+  <script src="{{ url_for('static', filename='vendor/leaflet/leaflet.js') }}"></script>
+  <script src="{{ url_for('static', filename='app.js') }}"></script>
+</body>
+</html>
