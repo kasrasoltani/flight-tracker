@@ -22,9 +22,9 @@ class FakePriceClient:
         dep = datetime.fromisoformat(day) + timedelta(hours=5 + h % 16, minutes=(h // 7) % 60)
         t = transfers if transfers is not None else (h // 13) % 3
         return _offer({"origin": o, "destination": d, "origin_airport": o, "destination_airport": d,
-                       "price": price, "airline": ["TK", "PC", "W5", "J2", "LH"][h % 5],
+                       "price": price, "airline": ["TK", "A3", "LH", "BA", "U2"][h % 5],
                        "flight_number": str(100 + h % 900), "departure_at": dep.isoformat(),
-                       "duration": 90 + (h % 200) + t * 120, "transfers": t,
+                       "duration": 200 + (h % 90) + t * 150, "transfers": t,
                        "link": f"/search/{o}{day[8:]}{day[5:7]}{d}1"}, self.currency)
 
     def offers(self, o, d, departure, direct=False, limit=30):

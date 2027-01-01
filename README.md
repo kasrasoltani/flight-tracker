@@ -3,7 +3,15 @@
 [![tests](https://github.com/kasrasoltani/flight-tracker/actions/workflows/tests.yml/badge.svg)](https://github.com/kasrasoltani/flight-tracker/actions/workflows/tests.yml)
 
 **Type where you're flying from and to, anywhere in the world. Flight Finder works out every sensible way to get
-there, prices each one, and shows when it's cheapest to fly.**
+there, prices each one, shows when it's cheapest to fly, and messages you on Telegram when the price drops.**
+
+![Flight Finder: İzmir to London, with direct flights, the route map and price insights](docs/screenshot-search.png)
+
+| Two tickets via a hub | Cheapest day and month | On a phone |
+|---|---|---|
+| ![Two-ticket combos via hub cities](docs/screenshot-combos.png) | ![Month calendar coloured by price](docs/screenshot-calendar.png) | ![Mobile layout](docs/screenshot-mobile.png) |
+
+<sub>Screenshots use the built-in demo mode (`python app.py --demo`), so the prices shown are made up.</sub>
 
 It started as a scraper for one route I fly a lot (Tabriz → Istanbul). Now it works for any pair of cities and runs
 24/7 on my home PC as a small web app I can open from my laptop or phone.
@@ -23,7 +31,8 @@ It started as a scraper for one route I fly a lot (Tabriz → Istanbul). Now it 
 - **Only real routes:** a route or connection city is shown only if real tickets were seen on it in the last few
   days. Route databases lag behind reality (e.g. Baku ⇄ Tabriz is "on record" but suspended since Sept 2026).
 - **Iran-aware:** searches touching Iran explain the 2026 situation (no foreign airlines, many routes suspended)
-- **Map** of the direct route and hub paths
+- **Map** of the direct route and hub paths, drawn from bundled Natural Earth data. No map tiles or API keys, so it
+  works offline and can't break when a tile provider changes its terms.
 - **Links out** to Aviasales and Google Flights to confirm the price and book
 
 ## How it works

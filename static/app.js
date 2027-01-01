@@ -75,22 +75,21 @@ function autocomplete(input, list, key) {
 
 /* ---------------- map ---------------- */
 const hasMap = typeof window.L !== "undefined";
-const map = hasMap ? L.map("map", { worldCopyJump: true, zoomControl: true }).setView([38, 35], 4) : null;
+const map = hasMap ? L.map("map", { worldCopyJump: true, zoomControl: true, attributionControl: true, minZoom: 2, maxZoom: 8 }).setView([38, 35], 4) : null;
 if (hasMap) {
-  // Free light-grey basemap (no API key). Fallback to OpenStreetMap if it ever fails to load.
-  const esri = L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}", {
-    attribution: "Tiles &copy; Esri", maxZoom: 10,
-  }).addTo(map);
-  let swapped = false;
-  esri.on("tileerror", () => {
-    if (swapped) return; swapped = true;
-    map.removeLayer(esri);
-    L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
-      attribution: "&copy; OpenStreetMap contributors", maxZoom: 10,
-    }).addTo(map);
-  });
+  // Our own chart-style basemap: country shapes drawn from bundled Natural Earth data.
+  // No tile server, no API key, works offline.
+  map.attributionControl.setPrefix(false).addAttribution("Natural Earth");
+  fetch(document.querySelector('script[src*="topojson"]').src.replace("topojson-client.min.js", "countries-50m.json"))
+    .then((r) => r.json())
+    .then((topo) => {
+      const land = topojson.feature(topo, topo.objects.countries);
+      L.geoJSON(land, { interactive: false, style: { color: "#c9d5d1", weight: 0.8, fillColor: "#eef3f1", fillOpacity: 1 } })
+        .addTo(map).bringToBack();
+    })
+    .catch(() => {});
 } else {
-  document.getElementById("map").innerHTML = '<p class="muted" style="padding:16px">Map unavailable offline.</p>';
+  document.getElementById("map").innerHTML = '<p class="muted" style="padding:16px">Map unavailable.</p>';
 }
 const layer = hasMap ? L.layerGroup().addTo(map) : null;
 
@@ -161,8 +160,8 @@ function calendar(r) {
     const o = cal[d];
     if (!o || d < today) { html += `<button disabled><span class="d">${i}</span><span class="p"></span></button>`; continue; }
     const t = hi === lo ? 0 : (o.price - lo) / (hi - lo);             // 0 = cheapest
-    const bg = `color-mix(in srgb, #3f7f9e ${Math.round((1 - t) * 55)}%, #fff)`;
-    const fg = t < .35 ? "#fff" : "#1b2a4a";
+    const bg = `color-mix(in srgb, #3f7f9e ${Math.round((1 - t) * 75)}%, #fff)`;
+    const fg = t < .3 ? "#fff" : "#1b2a4a";        // white text only on the darker squares
     html += `<button style="background:${bg};color:${fg}" class="${d === best ? "best" : ""}" data-day="${d}" title="Search ${dayLabel(d)}">
       <span class="d">${i}</span><span class="p">${money(o.price, r.currency)}</span></button>`;
   }
